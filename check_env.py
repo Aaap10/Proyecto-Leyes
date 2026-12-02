@@ -1,3 +1,4 @@
+#Comprobación de librerias
 import importlib, sys
 print("Python", sys.version.split()[0])
 paquetes = ["numpy", "scipy", "matplotlib", "sympy", "sklearn", "pandas",
