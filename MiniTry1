@@ -1,0 +1,80 @@
+# mini_experimento.py
+# Version minima de tu proyecto: un laboratorio con una ley oculta, un "descubridor"
+# y tres estrategias para elegir experimentos (aleatoria, sistematica e informativa).
+# Uso: python mini_experimento.py
+import numpy as np
+
+# ---------- 1. LABORATORIO (la ley oculta vive solo aqui) ----------
+A_VERDADERO = 2.0
+P_VERDADERO = 1.5          # ley oculta: y = 2.0 * x^1.5
+X_MIN, X_MAX = 0.1, 10.0   # rango de x que se puede probar
+
+
+def laboratorio(x, ruido, rng):
+    y_real = A_VERDADERO * x ** P_VERDADERO
+    return y_real * (1 + rng.normal(0, ruido, size=np.shape(x)))  # ruido relativo
+
+
+# ---------- 2. DESCUBRIDOR (busca A y p a partir de los datos) ----------
+def ajustar(x, y):
+    # y = A * x^p  ->  log(y) = log(A) + p * log(x): una recta en escala logaritmica
+    p, log_a = np.polyfit(np.log(x), np.log(y), 1)
+    return np.exp(log_a), p
+
+
+# ---------- 3. ESTRATEGIAS (deciden que experimento hacer despues) ----------
+def siguiente_aleatoria(x, y, rng):
+    return rng.uniform(X_MIN, X_MAX)
+
+
+def siguiente_informativa(x, y, rng):
+    candidatos = rng.uniform(X_MIN, X_MAX, size=200)
+    predicciones = []
+    for _ in range(20):                       # un "comite" de 20 ajustes
+        idx = rng.integers(0, len(x), size=len(x))   # remuestreo de los datos
+        if len(np.unique(x[idx])) < 2:
+            continue
+        a, p = ajustar(x[idx], y[idx])
+        predicciones.append(np.log(a) + p * np.log(candidatos))
+    desacuerdo = np.std(predicciones, axis=0)  # donde mas discrepan los ajustes
+    return candidatos[np.argmax(desacuerdo)]
+
+
+def ejecutar(estrategia, presupuesto, ruido, semilla):
+    rng = np.random.default_rng(semilla)
+    if estrategia == "sistematica":
+        x = np.linspace(X_MIN, X_MAX, presupuesto)   # rejilla ordenada
+        y = laboratorio(x, ruido, rng)
+        return x, ajustar(x, y)
+    x = rng.uniform(X_MIN, X_MAX, size=3)            # 3 experimentos iniciales
+    y = laboratorio(x, ruido, rng)
+    elegir = siguiente_aleatoria if estrategia == "aleatoria" else siguiente_informativa
+    while len(x) < presupuesto:
+        nuevo_x = elegir(x, y, rng)
+        nuevo_y = laboratorio(nuevo_x, ruido, rng)
+        x = np.append(x, nuevo_x)
+        y = np.append(y, nuevo_y)
+    return x, ajustar(x, y)
+
+
+ESTRATEGIAS = ["aleatoria", "sistematica", "informativa"]
+
+# ---------- PARTE 1: un experimento, para ver que hace cada estrategia ----------
+print("PARTE 1: un experimento con 8 mediciones y 5 % de ruido")
+print(f"Ley oculta: A = {A_VERDADERO}, p = {P_VERDADERO}\n")
+for nombre in ESTRATEGIAS:
+    x, (a, p) = ejecutar(nombre, presupuesto=8, ruido=0.05, semilla=0)
+    print(f"{nombre:12s} x elegidos: {np.round(np.sort(x), 2)}")
+    print(f"{'':12s} A estimada = {a:.3f}   p estimada = {p:.3f}")
+
+# ---------- PARTE 2: muchas repeticiones, para comparar de verdad ----------
+print("\nPARTE 2: error medio al estimar p (menor es mejor)")
+print("200 repeticiones con semillas distintas, 10 % de ruido")
+print(f"{'mediciones':>10s} " + " ".join(f"{n:>12s}" for n in ESTRATEGIAS))
+for presupuesto in [5, 8, 12, 15]:
+    fila = []
+    for nombre in ESTRATEGIAS:
+        errores = [abs(ejecutar(nombre, presupuesto, 0.10, s)[1][1] - P_VERDADERO)
+                   for s in range(200)]
+        fila.append(np.mean(errores))
+    print(f"{presupuesto:>10d} " + " ".join(f"{e:>12.4f}" for e in fila))

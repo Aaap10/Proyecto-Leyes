@@ -1,0 +1,90 @@
+# mini_experimento_semillas.py
+# Ejecuta 200 simulaciones (una por semilla) en paralelo y analiza TODAS las semillas:
+# resumen estadistico, mejor y peor semilla de cada estrategia, y quien gana en cada semilla.
+# Uso: python mini_experimento_semillas.py
+import numpy as np
+from joblib import Parallel, delayed
+
+A_VERDADERO, P_VERDADERO = 2.0, 1.5      # ley oculta: y = 2.0 * x^1.5
+X_MIN, X_MAX = 0.1, 10.0
+ESTRATEGIAS = ["aleatoria", "sistematica", "informativa"]
+PRESUPUESTO, RUIDO, N_SEMILLAS = 8, 0.10, 200
+
+
+def laboratorio(x, ruido, rng):
+    y_real = A_VERDADERO * x ** P_VERDADERO
+    return y_real * (1 + rng.normal(0, ruido, size=np.shape(x)))
+
+
+def ajustar(x, y):
+    p, log_a = np.polyfit(np.log(x), np.log(y), 1)
+    return np.exp(log_a), p
+
+
+def siguiente_aleatoria(x, y, rng):
+    return rng.uniform(X_MIN, X_MAX)
+
+
+def siguiente_informativa(x, y, rng):
+    candidatos = rng.uniform(X_MIN, X_MAX, size=200)
+    predicciones = []
+    for _ in range(20):
+        idx = rng.integers(0, len(x), size=len(x))
+        if len(np.unique(x[idx])) < 2:
+            continue
+        a, p = ajustar(x[idx], y[idx])
+        predicciones.append(np.log(a) + p * np.log(candidatos))
+    return candidatos[np.argmax(np.std(predicciones, axis=0))]
+
+
+def ejecutar(estrategia, presupuesto, ruido, semilla):
+    rng = np.random.default_rng(semilla)
+    if estrategia == "sistematica":
+        x = np.linspace(X_MIN, X_MAX, presupuesto)
+        return ajustar(x, laboratorio(x, ruido, rng))
+    x = rng.uniform(X_MIN, X_MAX, size=3)
+    y = laboratorio(x, ruido, rng)
+    elegir = siguiente_aleatoria if estrategia == "aleatoria" else siguiente_informativa
+    while len(x) < presupuesto:
+        nuevo_x = elegir(x, y, rng)
+        x = np.append(x, nuevo_x)
+        y = np.append(y, laboratorio(nuevo_x, ruido, rng))
+    return ajustar(x, y)
+
+
+def una_semilla(semilla):
+    # Una "simulacion" = las tres estrategias con la misma semilla. Devuelve el error de p.
+    return [abs(ejecutar(e, PRESUPUESTO, RUIDO, semilla)[1] - P_VERDADERO) for e in ESTRATEGIAS]
+
+
+if __name__ == "__main__":
+    # Las 200 simulaciones se reparten entre los nucleos del ordenador (en paralelo)
+    resultados = Parallel(n_jobs=-1)(delayed(una_semilla)(s) for s in range(N_SEMILLAS))
+    errores = np.array(resultados)            # tabla: 200 semillas x 3 estrategias
+
+    print(f"{N_SEMILLAS} semillas | {PRESUPUESTO} mediciones | ruido {RUIDO:.0%} | error al estimar p (menor = mejor)\n")
+
+    print("1) RESUMEN DE TODAS LAS SEMILLAS")
+    print(f"{'estrategia':12s} {'media':>8s} {'mediana':>8s} {'desv.tip.':>10s} {'peor':>8s}")
+    for j, nombre in enumerate(ESTRATEGIAS):
+        e = errores[:, j]
+        print(f"{nombre:12s} {e.mean():8.4f} {np.median(e):8.4f} {e.std():10.4f} {e.max():8.4f}")
+
+    print("\n2) MEJOR Y PEOR SEMILLA DE CADA ESTRATEGIA")
+    for j, nombre in enumerate(ESTRATEGIAS):
+        e = errores[:, j]
+        print(f"{nombre:12s} mejor: semilla {int(np.argmin(e)):3d} (error {e.min():.5f})   "
+              f"peor: semilla {int(np.argmax(e)):3d} (error {e.max():.4f})")
+
+    print("\n3) QUIEN GANA EN CADA SEMILLA (menor error)")
+    ganadoras = np.argmin(errores, axis=1)
+    for j, nombre in enumerate(ESTRATEGIAS):
+        print(f"{nombre:12s} gana en {np.sum(ganadoras == j):3d} de {N_SEMILLAS} semillas")
+
+    print("\n4) POR QUE NO SE ELIGE 'LA MEJOR SEMILLA'")
+    mejor_aleatoria = errores[:, 0].min()
+    media_informativa = errores[:, 2].mean()
+    print(f"Mejor semilla de la aleatoria: error {mejor_aleatoria:.5f}")
+    print(f"Error MEDIO de la informativa: error {media_informativa:.5f}")
+    if mejor_aleatoria < media_informativa:
+        print("-> Con suerte, la peor estrategia en media parece la mejor.")
