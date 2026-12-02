@@ -1,3 +1,4 @@
+#Prueba de que PySR funciona
 import numpy as np
 from pysr import PySRRegressor
 rng = np.random.default_rng(0)
