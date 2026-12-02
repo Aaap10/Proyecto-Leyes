@@ -1,3 +1,4 @@
+#Permite que Git ignore carpeta .venv (entorno virtual), _pycache_ (archivos temporales Python), .ipynb_checkpoints (copias automáticas de los cuadernos Jupyter) y outputs (lo que genera PySR)
 .venv/
 __pycache__/
 .ipynb_checkpoints/
